@@ -122,6 +122,15 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-
 .btn-del{background:none;border:1px solid transparent;color:var(--text3);width:26px;height:26px;border-radius:5px;cursor:pointer;font-size:13px;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation;}
 .btn-del:hover{background:rgba(255,68,68,.12);border-color:var(--red);color:var(--red);}
 
+/* OBSERVAÇÕES */
+#notes-area{margin-top:16px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);}
+.notes-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+.notes-head label{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;}
+.notes-actions{display:flex;gap:6px;}
+#notes{display:block;width:100%;min-height:90px;resize:vertical;background:var(--surface3);border:1px solid var(--border2);border-radius:7px;padding:9px 11px;color:var(--text);font:16px/1.45 'Inter',sans-serif;outline:none;}
+#notes:focus{border-color:var(--orange);}
+#notes::placeholder{color:var(--text3);}
+
 /* FOOTER */
 #footer{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);padding:9px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 -4px 24px rgba(0,0,0,.25);z-index:90;flex-wrap:wrap;}
 .totals-block{display:flex;gap:13px;flex:1;flex-wrap:wrap;align-items:center;}
@@ -255,6 +264,16 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-
     <div class="ic">📋</div>
     <p>Nenhum item no orçamento.<br>Busque um produto acima para começar.</p>
   </div>
+  <section id="notes-area">
+    <div class="notes-head">
+      <label for="notes">Observações</label>
+      <div class="notes-actions">
+        <button type="button" class="btn-ep" onclick="addNote('frete')">Frete</button>
+        <button type="button" class="btn-ep" onclick="addNote('faturamento')">Prev. Fat.</button>
+      </div>
+    </div>
+    <textarea id="notes" rows="3" placeholder="Digite observações para o orçamento (opcional)..."></textarea>
+  </section>
 </div>
 
 <div id="footer">
@@ -280,7 +299,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',sans-serif;font-
 
 <div id="mo"><div id="md">
   <h3 id="mo-title">Limpar Orçamento</h3>
-  <p id="mo-text">Todos os itens serão removidos.<br>Esta ação não pode ser desfeita.</p>
+  <p id="mo-text">Todos os itens e observações serão removidos.<br>Esta ação não pode ser desfeita.</p>
   <div class="mbtns" id="mo-btns">
     <button class="mbtn mc" onclick="closeModal()">Cancelar</button>
     <button class="mbtn mk" onclick="doClear()">Limpar Tudo</button>
@@ -574,15 +593,41 @@ function updateTotals(){
   document.getElementById('t-grand').textContent = fmt(afterPolicy+ipiAmt);
 }
 
+// ── OBSERVAÇÕES ──
+const NOTE_TEMPLATES = {
+  frete: 'CIF acima de 6mil.\nOu possibilidade de CIF-FOB com redespacho em São Paulo.',
+  faturamento: 'Previsão de Faturamento: 00/00/2027'
+};
+function addNote(key){
+  const field = document.getElementById('notes');
+  const template = NOTE_TEMPLATES[key];
+  if(!template) return;
+  const separator = field.value && !field.value.endsWith('\n') ? '\n' : '';
+  field.value += separator + template;
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+  saveDraft();
+}
+function escapeNote(text){
+  return text.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+// Keep the notes reachable above the fixed footer, including on small screens.
+function fitFooter(){
+  document.getElementById('main').style.paddingBottom = (document.getElementById('footer').offsetHeight + 16) + 'px';
+}
+if(typeof ResizeObserver !== 'undefined') new ResizeObserver(fitFooter).observe(document.getElementById('footer'));
+window.addEventListener('resize', fitFooter);
+fitFooter();
+
 // ── CLEAR ──
 function confirmClear(){
   document.getElementById('mo-title').textContent='Limpar Orçamento';
-  document.getElementById('mo-text').innerHTML='Todos os itens serão removidos.<br>Esta ação não pode ser desfeita.';
+  document.getElementById('mo-text').innerHTML='Todos os itens e observações serão removidos.<br>Esta ação não pode ser desfeita.';
   document.getElementById('mo-btns').innerHTML = `<button class="mbtn mc" onclick="closeModal()">Cancelar</button><button class="mbtn mk" onclick="doClear()">Limpar Tudo</button>`;
   document.getElementById('mo').classList.add('open');
 }
 function closeModal(){ document.getElementById('mo').classList.remove('open'); }
-function doClear(){ items=[]; document.getElementById('cname').value=''; renderTable(); closeModal(); saveDraft(); }
+function doClear(){ items=[]; document.getElementById('cname').value=''; document.getElementById('notes').value=''; renderTable(); closeModal(); saveDraft(); }
 
 // ── AUTOSAVE / DRAFT RESTORE ──
 const DRAFT_KEY = 'presto_draft_v1';
@@ -592,6 +637,7 @@ function saveDraft(){
     const draft = {
       items: items.map(it=>({cod:it.prod.cod, qty:it.qty, id:it.id})),
       policy, client: document.getElementById('cname') ? document.getElementById('cname').value : '',
+      notes: document.getElementById('notes').value,
       nid, ts: Date.now()
     };
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -602,7 +648,7 @@ function loadDraftIfAny(){
     const raw = localStorage.getItem(DRAFT_KEY);
     if(!raw) return;
     const draft = JSON.parse(raw);
-    if(!draft.items || !draft.items.length) return;
+    if(!draft.items || (!draft.items.length && !(draft.notes || '').trim())) return;
     document.getElementById('restore-banner').classList.add('show');
     window.__pendingDraft = draft;
   }catch(e){}
@@ -614,6 +660,7 @@ function restoreDraft(){
   nid = draft.nid || (Math.max(0,...items.map(i=>i.id))+1);
   policy = Object.assign(policy, draft.policy||{});
   document.getElementById('cname').value = draft.client || '';
+  document.getElementById('notes').value = draft.notes || '';
   ['tipo','volume','pgto'].forEach(k=>setP(k,policy[k]));
   document.getElementById('btn-ger').classList.toggle('active', policy.gerencial);
   document.getElementById('btn-ger').classList.toggle('ger', policy.gerencial);
@@ -626,6 +673,7 @@ function discardDraft(){
   document.getElementById('restore-banner').classList.remove('show');
 }
 document.getElementById('cname').addEventListener('input', saveDraft);
+document.getElementById('notes').addEventListener('input', saveDraft);
 
 // ── PDF EXPORT ──
 function savePDF(){
@@ -682,6 +730,8 @@ function savePDF(){
 
   const pLbl = policy.pgto==='avista' ? 'À vista' : policy.pgto==='boleto' ? 'Boleto 14 dias' : 'A combinar';
 
+  const notes = document.getElementById('notes').value.trim();
+  const notesHtml = notes ? `<section class="pdf-notes"><h3>Observações</h3><div>${escapeNote(notes)}</div></section>` : '';
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${fname}</title>
   <style>
     @page{size:A4 landscape;margin:8mm;}
@@ -706,6 +756,9 @@ function savePDF(){
     .tr.hl{background:#FFF3E8;font-size:13px;font-weight:900;color:#FF6B00;}
     .tr.bi{background:#EEF4FF;color:#2255aa;font-size:12px;font-weight:700;}
     .tr.gr{background:#1a2a4a;color:#fff;font-size:15px;font-weight:900;}
+    .pdf-notes{margin-top:12px;border:1px solid #ddd;border-left:3px solid #FF6B00;border-radius:5px;padding:8px 12px;}
+    .pdf-notes h3{font-size:11px;margin:0 0 5px;break-after:avoid;}
+    .pdf-notes div{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;}
     .ft{margin-top:10px;text-align:center;font-size:9px;color:#ccc;border-top:1px solid #eee;padding-top:6px;}
   </style></head><body>
   <div class="hdr">
@@ -739,6 +792,7 @@ function savePDF(){
     <div class="tr bi"><span>IPI do pedido:</span><span>+ ${fmt(ipiAmt)}</span></div>
     <div class="tr gr"><span>TOTAL c/ IPI:</span><span>${fmt(fin+ipiAmt)}</span></div>
   </div></div>
+  ${notesHtml}
   <div class="ft">Sistema Vidal – PRESTO | Tabela de Preços 2026</div>
   </body></html>`;
 
